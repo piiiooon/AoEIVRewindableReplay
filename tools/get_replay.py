@@ -10,8 +10,10 @@
 Recent games (owner 2026-11-09: "the last 5 custom matches with no known match ID"): the game's own community API,
     https://aoe-api.worldsedgelink.com/community/leaderboard/getRecentMatchHistory?title=age4&profile_ids=[<id>]
 (documented by librematch; the game's recent-match list for that profile, custom lobbies included as far as known).
-Public version (owner 2026-12-04): custom games (description not AUTOMATCH - private lobbies, tournaments) are left out
-of every recent-games list, page and download; only matchmaking games are shown. Each replay then comes from the stats API above, or, if that fails, from the same community
+Public version (owner 2026-12-04): custom games (private lobbies, tournaments) can't be listed or downloaded. Recent-game
+lists keep matchmaking games only (description AUTOMATCH), and every download - match IDs given by hand or --file too -
+first asks aoe4world for the game: only a ranked / quick match game (kind rm_* / qm_*) is fetched; custom games are
+unknown there, and a game that can't be checked is skipped. Each replay then comes from the stats API above, or, if that fails, from the same community
 API's getReplayFiles (signed download links).
 
 Endpoint (found by the owner in the stats page's network log; no login, rate-limited):
@@ -146,6 +148,25 @@ def history_page(profile, games, out_path):
     return out_path
 
 
+MM_KINDS = ("rm_", "qm_")      # aoe4world game kinds: ranked / quick match (1v1 .. 4v4, FFA, ...)
+
+
+def matchmaking_kind(match, profile):
+    """public version (owner 2026-12-04: "a hard lock ... disable custom game match replay download"): the game's kind from
+    aoe4world (https://aoe4world.com/api/v0/players/<profile>/games/<match>), which records matchmaking games only (a custom
+    game: 404). -> the kind (e.g. "rm_1v1") when it is a ranked / quick match game, else None. Any failure = None: a game
+    that can't be checked is not downloaded."""
+    import json
+    url = f"https://aoe4world.com/api/v0/players/{int(profile)}/games/{int(match)}"
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=30) as r:
+            d = json.loads(r.read().decode("utf-8"))
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+    kind = str(d.get("kind") or d.get("leaderboard") or "")
+    return kind if int(d.get("game_id") or 0) == int(match) and kind.startswith(MM_KINDS) else None
+
+
 def community_replay(match):
     """bytes of the first uploaded replay of the match from getReplayFiles' signed links, or None"""
     import urllib.parse
@@ -239,6 +260,10 @@ def main():
             continue
         if i:
             time.sleep(a.gap)
+        kind = matchmaking_kind(m, p)
+        if not kind:
+            print(f"{m}: not a ranked / quick match game (custom games can't be downloaded with this version) - skipped")
+            continue
         try:
             data = fetch(m, p)
         except (urllib.error.HTTPError, OSError) as e:
