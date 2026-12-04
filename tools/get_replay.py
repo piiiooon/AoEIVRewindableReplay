@@ -3,15 +3,15 @@
     python tools/get_replay.py 252754529:1102458                       # matchId:profileId (a player in that match)
     python tools/get_replay.py 252754529:1102458 252760011:1102458 ...
     python tools/get_replay.py --file matches.txt                      # one matchId:profileId per line (# comments)
-    python tools/get_replay.py --recent 1102458 --custom --n 5         # a player's last 5 custom games, no IDs needed
+    python tools/get_replay.py --recent 1102458 --n 5                  # a player's last 5 matchmaking games, no IDs needed
     python tools/get_replay.py --recent 1102458 --list                 # just list their recent games (type, time, ID)
     python tools/get_replay.py --recent 1102458 --page                 # the same as a page: filter, tick, copy command
 
 Recent games (owner 2026-11-09: "the last 5 custom matches with no known match ID"): the game's own community API,
     https://aoe-api.worldsedgelink.com/community/leaderboard/getRecentMatchHistory?title=age4&profile_ids=[<id>]
 (documented by librematch; the game's recent-match list for that profile, custom lobbies included as far as known).
-Custom = not a matchmaking game (its description isn't AUTOMATCH); --list shows each game's type and description
-so that can be checked. Each replay then comes from the stats API above, or, if that fails, from the same community
+Public version (owner 2026-12-04): custom games (description not AUTOMATCH - private lobbies, tournaments) are left out
+of every recent-games list, page and download; only matchmaking games are shown. Each replay then comes from the stats API above, or, if that fails, from the same community
 API's getReplayFiles (signed download links).
 
 Endpoint (found by the owner in the stats page's network log; no login, rate-limited):
@@ -103,8 +103,7 @@ th,td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left;vertic
 textarea{width:100%;height:70px;font:12px ui-monospace,monospace;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:6px}
 </style></head><body><h1>Match history: __NAME__</h1><p class="sub">profile __PID__ · __N__ recent games from the game's
 community API, fetched __WHEN__. Tick games, then copy the command into PowerShell (in C:\\aoe4\\aoe4-analyzer).</p>
-<div class="bar"><select id="f"><option value="all">all games</option><option value="custom">custom only</option>
-<option value="mm">matchmaking only</option></select><input id="q" placeholder="filter: player, map, lobby" size="28">
+<div class="bar"><input id="q" placeholder="filter: player, map, lobby" size="28">
 <button id="sel">tick all shown</button><button id="none">untick all</button></div>
 <table><thead><tr><th></th><th>when</th><th>length</th><th>kind</th><th>lobby</th><th>map</th><th>team 1</th><th>team 2</th>
 <th>match ID</th></tr></thead><tbody id="b"></tbody></table>
@@ -115,16 +114,16 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",
 const ts=t=>t?new Date(t*1000).toLocaleString():"–", len=(a,b)=>a&&b&&b>a?Math.floor((b-a)/60)+":"+String((b-a)%60).padStart(2,"0"):"–";
 function pl(rows,team){return rows.filter(r=>r.team===team).map(r=>`<span class="${r.result===1?"w":r.result===0?"l":""}">${esc(r.name)}</span>`
  +(r.old!=null&&r.new!=null&&r.old!==r.new?` <span class="m">${r.old}→${r.new}</span>`:"")+(r.civ!=null?` <span class="m">civ ${r.civ}</span>`:"")).join("<br>")}
-function draw(){const f=document.getElementById("f").value,q=document.getElementById("q").value.toLowerCase();
+function draw(){const q=document.getElementById("q").value.toLowerCase();
  const teams=g=>[...new Set(g.rows.map(r=>r.team))].sort();
- document.getElementById("b").innerHTML=G.filter(g=>(f==="all"||(f==="custom")===g.custom)&&(!q||JSON.stringify([g.desc,g.map,g.players]).toLowerCase().includes(q)))
+ document.getElementById("b").innerHTML=G.filter(g=>!g.custom&&(!q||JSON.stringify([g.desc,g.map,g.players]).toLowerCase().includes(q)))
  .map(g=>{const T=teams(g);return `<tr><td><input type="checkbox" data-id="${g.id}" ${g.sel?"checked":""}></td><td>${esc(ts(g.start))}</td>`
  +`<td>${len(g.start,g.end)}</td><td><span class="tag">${g.custom?"custom":"matchmaking"}</span> <span class="m">type ${g.type}</span></td>`
  +`<td>${esc(g.desc)}</td><td>${esc(g.map)}</td><td>${pl(g.rows,T[0])}</td><td>${pl(g.rows,T[1])}</td><td>${g.id}</td></tr>`}).join("");cmd()}
 function cmd(){const s=G.filter(g=>g.sel);document.getElementById("cmd").value=s.length?"python tools/get_replay.py "+s.map(g=>g.id+":"+PID).join(" "):"";
  document.getElementById("msg").textContent=s.length+" ticked"}
 document.getElementById("b").onchange=e=>{const g=G.find(x=>String(x.id)===e.target.dataset.id);if(g){g.sel=e.target.checked;cmd()}};
-document.getElementById("f").onchange=draw;document.getElementById("q").oninput=draw;
+document.getElementById("q").oninput=draw;
 document.getElementById("sel").onclick=()=>{document.querySelectorAll("#b input").forEach(i=>{const g=G.find(x=>String(x.id)===i.dataset.id);if(g)g.sel=true});draw()};
 document.getElementById("none").onclick=()=>{G.forEach(g=>g.sel=false);draw()};
 document.getElementById("cp").onclick=()=>{const t=document.getElementById("cmd");t.select();try{navigator.clipboard.writeText(t.value)}catch(e){document.execCommand("copy")}
@@ -134,7 +133,7 @@ draw();
 
 
 def history_page(profile, games, out_path):
-    """the player's recent games as a page: filter (custom / matchmaking, text), tick games, copy the download command"""
+    """the player's recent matchmaking games as a page: filter (text), tick games, copy the download command"""
     import html
     import json
     name = next((r["name"] for g in games for r in g["rows"] if r["id"] == profile), str(profile))
@@ -192,7 +191,6 @@ def main():
     ap.add_argument("--gap", type=float, default=5.0, help="s between requests (rate limit)")
     ap.add_argument("--recent", type=int, metavar="PROFILE_ID", help="take that player's most recent games")
     ap.add_argument("--n", type=int, default=5, help="how many of them (default 5)")
-    ap.add_argument("--custom", action="store_true", help="custom games only (not matchmaking)")
     ap.add_argument("--list", action="store_true", help="only list the recent games, download nothing")
     ap.add_argument("--page", action="store_true", help="write the recent games as a page (views/history_<id>.html) "
                     "and open it: filter, tick games, copy the download command")
@@ -205,6 +203,7 @@ def main():
             sys.exit(f"recent games of {a.recent}: {e}")
         for x in games:
             x["custom"] = "AUTOMATCH" not in x["desc"].upper()
+        games = [x for x in games if not x["custom"]]      # public version: custom games never listed
         if a.page:
             import webbrowser
             pth = history_page(a.recent, games, Path(__file__).resolve().parents[1] / "views" / f"history_{a.recent}.html")
@@ -218,7 +217,7 @@ def main():
                       f"{', '.join(str(p) for p in x['players'])}")
             print(f"{len(games)} recent games")
             return
-        pick = [x for x in games if x["custom"] or not a.custom][:a.n]
+        pick = games[:a.n]
         if not pick:
             sys.exit("no such games in their recent history (try --list)")
         pairs += [f"{x['id']}:{a.recent}" for x in pick]
