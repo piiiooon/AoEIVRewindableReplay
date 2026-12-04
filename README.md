@@ -1,5 +1,9 @@
 # Fogline — AoE4 replay reader
 
+**Easiest setup:** give `SETUP_WITH_CLAUDE.md` to Claude Code (or another coding assistant) and let it walk you through
+downloading Fogline, extracting the 3D models from your game and recording a first replay:
+`claude "Read https://raw.githubusercontent.com/piiiooon/AoEIVRewindableReplay/main/SETUP_WITH_CLAUDE.md and walk me through it"`
+
 The usual run is in `QUICKSTART.md`. The 3D models and icons are game art and are not in this repository: section 0 of
 `QUICKSTART.md` makes them from your own installation (`python tools\setup.py`).
 
